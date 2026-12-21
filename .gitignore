@@ -1,0 +1,13 @@
+*.jks
+*.p12
+*.key
+*.pem
+*.apk
+*.idsig
+*.env
+.DS_Store
+__pycache__/
+upstream/
+previous.json
+badging.txt
+latest_version.json

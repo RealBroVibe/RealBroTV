@@ -1,0 +1,93 @@
+name: RealBroTV
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+permissions:
+  contents: read
+concurrency: realbrotv-release
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.upstream.outputs.tag }}
+    steps:
+      - id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/truefedex/tv-bro/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[]|select(.draft==false and .prerelease==false)][0].tag_name // ""')
+          if [[ "$tag" != "$latest" ]]; then echo "tag=$tag" >> "$GITHUB_OUTPUT"; fi
+  build:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: truefedex/tv-bro
+          ref: refs/tags/${{ needs.check.outputs.tag }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: python3 patch.py upstream
+      - working-directory: upstream
+        run: |
+          ./gradlew --no-daemon assembleGenericGeckoExcludedRelease :app:testGenericGeckoExcludedDebugUnitTest --tests com.phlox.tvwebbrowser.utils.UpdateCheckerTest
+          mapfile -t files < <(find app/build/outputs/apk -iname '*release*.apk')
+          [[ ${#files[@]} = 1 ]]
+          cp "${files[0]}" ../unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned
+          path: unsigned.apk
+          if-no-files-found: error
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned
+      - run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          echo "$tools" >> "$GITHUB_PATH"
+      - name: Verify metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          aapt dump badging unsigned.apk > badging.txt
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY/releases" --jq '[.[]|select(.draft==false and .prerelease==false)]|length') != 0 ]]; then
+            gh release download -p latest_version.json -O previous.json
+          fi
+          python3 feed.py "$TAG"
+      - name: Sign
+        env:
+          KEY: ${{ secrets.KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/realbro.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY" | base64 -d > "$key"
+          apksigner sign --ks "$key" --ks-key-alias realbro --ks-pass env:PASS --out RealBroTV.apk unsigned.apk
+          apksigner verify --print-certs RealBroTV.apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" RealBroTV.apk latest_version.json LICENSE.md --latest --title "RealBroTV $TAG" --notes "Based on https://github.com/truefedex/tv-bro/releases/tag/$TAG"

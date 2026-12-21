@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+<rect width="512" height="512" fill="#68C9FF"/>
+<g fill="#092755" font-family="Arial Black" font-weight="900" letter-spacing="-5">
+<text x="250" y="170" font-size="150" text-anchor="middle">Real</text>
+<text x="80" y="313" font-size="179">Br</text>
+<text x="253" y="456" font-size="177" text-anchor="middle" fill="white">TV</text>
+</g>
+<g transform="translate(361 254)" fill="none" stroke="#092755" stroke-width="10">
+<circle r="57"/><ellipse rx="26" ry="57" stroke-width="8"/>
+<path d="M-54 -18H54 M-54 18H54" stroke-width="8"/>
+</g></svg>
